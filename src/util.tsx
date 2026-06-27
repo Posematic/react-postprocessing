@@ -18,6 +18,40 @@ export type EffectProps<T extends EffectConstructor> = ThreeElement<T> &
 let i = 0
 const components = new WeakMap<EffectConstructor, React.ExoticComponent<any> | string>()
 
+/** Stable memo key for effect props (Three.js objects are not JSON-serializable). */
+function serializeEffectProps(props: Record<string, unknown>): string {
+  const parts: string[] = []
+  for (const key of Object.keys(props).sort()) {
+    const value = props[key]
+    if (value === null || value === undefined) {
+      parts.push(`${key}:null`)
+    } else if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'string') {
+      parts.push(`${key}:${value}`)
+    } else if (value instanceof THREE.Vector2) {
+      parts.push(`${key}:v2(${value.x},${value.y})`)
+    } else if (value instanceof THREE.Vector3) {
+      parts.push(`${key}:v3(${value.x},${value.y},${value.z})`)
+    } else if (value instanceof THREE.Color) {
+      parts.push(`${key}:c(${value.r},${value.g},${value.b})`)
+    } else if (Array.isArray(value)) {
+      try {
+        parts.push(`${key}:${JSON.stringify(value)}`)
+      } catch {
+        parts.push(`${key}:arr`)
+      }
+    } else if (typeof value === 'object') {
+      try {
+        parts.push(`${key}:${JSON.stringify(value)}`)
+      } catch {
+        parts.push(`${key}:obj`)
+      }
+    } else {
+      parts.push(`${key}:${String(value)}`)
+    }
+  }
+  return parts.join(';')
+}
+
 export const wrapEffect = <T extends EffectConstructor>(effect: T, defaults?: EffectProps<T>) =>
   /* @__PURE__ */ function Effect({ blendFunction = defaults?.blendFunction, opacity = defaults?.opacity, ...props }) {
     let Component = components.get(effect)
@@ -28,10 +62,11 @@ export const wrapEffect = <T extends EffectConstructor>(effect: T, defaults?: Ef
     }
 
     const camera = useThree((state) => state.camera)
+    const serializedProps = serializeEffectProps(props)
     const args = React.useMemo(
       () => [...(defaults?.args ?? []), ...(props.args ?? [{ ...defaults, ...props }])],
       // eslint-disable-next-line react-hooks/exhaustive-deps
-      [JSON.stringify(props)]
+      [serializedProps]
     )
 
     return (

@@ -11,6 +11,9 @@ import {
   useRef,
   useImperativeHandle,
   useState,
+  Children,
+  isValidElement,
+  type ReactNode,
 } from 'react'
 import { useThree, useFrame, type Instance } from '@react-three/fiber'
 import {
@@ -22,6 +25,7 @@ import {
   Effect,
   Pass,
   EffectAttribute,
+  SSAOEffect,
 } from 'postprocessing'
 
 export const EffectComposerContext = /* @__PURE__ */ createContext<{
@@ -54,6 +58,23 @@ const isConvolution = (effect: Effect): boolean =>
 
 const needsDepthBuffer = (effect: Effect): boolean =>
   (effect.getAttributes() & EffectAttribute.DEPTH) === EffectAttribute.DEPTH
+
+const needsNormalPassEffect = (effect: Effect): boolean => effect instanceof SSAOEffect
+
+function reactChildrenNeedNormalPass(children: ReactNode): boolean {
+  const walk = (nodes: ReactNode): boolean => {
+    for (const node of Children.toArray(nodes)) {
+      if (!isValidElement(node)) continue
+      const type = node.type as { name?: string; displayName?: string }
+      const name = type?.displayName ?? type?.name ?? ''
+      if (name === 'SSAO') return true
+      const nested = (node.props as { children?: ReactNode }).children
+      if (nested && walk(nested)) return true
+    }
+    return false
+  }
+  return walk(children)
+}
 
 function collectEffectsFromGroup(groupInstance: Instance<Group> | undefined): Effect[] {
   if (!groupInstance) return []
@@ -131,8 +152,12 @@ export const EffectComposer = /* @__PURE__ */ memo(
       const camera = _camera || defaultCamera
       const group = useRef<Group>(null!)
       const [inferredDepthBuffer, setInferredDepthBuffer] = useState(depthBuffer ?? true)
+      const [inferredEnableNormalPass, setInferredEnableNormalPass] = useState(
+        enableNormalPass ?? reactChildrenNeedNormalPass(children)
+      )
 
       const effectiveDepthBuffer = depthBuffer ?? inferredDepthBuffer
+      const effectiveEnableNormalPass = enableNormalPass ?? inferredEnableNormalPass
 
       const safeOptions = useMemo(
         () =>
@@ -159,7 +184,7 @@ export const EffectComposer = /* @__PURE__ */ memo(
         // Create normal pass
         let downSamplingPass = null
         let normalPass = null
-        if (enableNormalPass) {
+        if (effectiveEnableNormalPass) {
           normalPass = new NormalPass(scene, camera)
           normalPass.enabled = false
           effectComposer.addPass(normalPass)
@@ -179,7 +204,7 @@ export const EffectComposer = /* @__PURE__ */ memo(
         safeOptions.multisampling,
         safeOptions.frameBufferType,
         scene,
-        enableNormalPass,
+        effectiveEnableNormalPass,
         resolutionScale,
       ])
 
@@ -203,12 +228,20 @@ export const EffectComposer = /* @__PURE__ */ memo(
       )
 
       useLayoutEffect(() => {
-        if (depthBuffer !== undefined) return
         const groupInstance = (group.current as Group & { __r3f: Instance<Group> }).__r3f
         const effects = collectEffectsFromGroup(groupInstance)
-        const needsDepth = effects.some(needsDepthBuffer)
-        setInferredDepthBuffer(needsDepth || effects.length === 0)
-      }, [children, depthBuffer])
+
+        if (depthBuffer === undefined) {
+          const needsDepth = effects.some(needsDepthBuffer)
+          setInferredDepthBuffer(needsDepth || effects.length === 0)
+        }
+
+        if (enableNormalPass === undefined) {
+          setInferredEnableNormalPass(
+            effects.some(needsNormalPassEffect) || reactChildrenNeedNormalPass(children)
+          )
+        }
+      }, [children, depthBuffer, enableNormalPass])
 
       useLayoutEffect(() => {
         const passes: Pass[] = []
