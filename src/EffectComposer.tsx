@@ -25,7 +25,6 @@ import {
   Effect,
   Pass,
   EffectAttribute,
-  SSAOEffect,
 } from 'postprocessing'
 
 export const EffectComposerContext = /* @__PURE__ */ createContext<{
@@ -58,8 +57,6 @@ const isConvolution = (effect: Effect): boolean =>
 
 const needsDepthBuffer = (effect: Effect): boolean =>
   (effect.getAttributes() & EffectAttribute.DEPTH) === EffectAttribute.DEPTH
-
-const needsNormalPassEffect = (effect: Effect): boolean => effect instanceof SSAOEffect
 
 function reactChildrenNeedNormalPass(children: ReactNode): boolean {
   const walk = (nodes: ReactNode): boolean => {
@@ -152,12 +149,11 @@ export const EffectComposer = /* @__PURE__ */ memo(
       const camera = _camera || defaultCamera
       const group = useRef<Group>(null!)
       const [inferredDepthBuffer, setInferredDepthBuffer] = useState(depthBuffer ?? true)
-      const [inferredEnableNormalPass, setInferredEnableNormalPass] = useState(
-        enableNormalPass ?? reactChildrenNeedNormalPass(children)
-      )
 
       const effectiveDepthBuffer = depthBuffer ?? inferredDepthBuffer
-      const effectiveEnableNormalPass = enableNormalPass ?? inferredEnableNormalPass
+      // Synchronous — SSAO must see NormalPass on the same render pass as the child mounts.
+      const effectiveEnableNormalPass =
+        enableNormalPass ?? reactChildrenNeedNormalPass(children)
 
       const safeOptions = useMemo(
         () =>
@@ -242,13 +238,7 @@ export const EffectComposer = /* @__PURE__ */ memo(
           const needsDepth = effects.some(needsDepthBuffer)
           setInferredDepthBuffer(needsDepth || effects.length === 0)
         }
-
-        if (enableNormalPass === undefined) {
-          setInferredEnableNormalPass(
-            effects.some(needsNormalPassEffect) || reactChildrenNeedNormalPass(children)
-          )
-        }
-      }, [children, depthBuffer, enableNormalPass])
+      }, [children, depthBuffer])
 
       useLayoutEffect(() => {
         const passes: Pass[] = []
