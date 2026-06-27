@@ -10,10 +10,9 @@ export const SSAO = /* @__PURE__ */ forwardRef<SSAOEffect, SSAOProps>(function S
   ref: Ref<SSAOEffect>
 ) {
   const { camera, normalPass, downSamplingPass, resolutionScale } = useContext(EffectComposerContext)
-  const effect = useMemo<SSAOEffect | {}>(() => {
+  const effect = useMemo<SSAOEffect | null>(() => {
     if (normalPass === null && downSamplingPass === null) {
-      console.error('Please enable the NormalPass in the EffectComposer in order to use SSAO.')
-      return {}
+      return null
     }
     return new SSAOEffect(camera, normalPass && !downSamplingPass ? (normalPass as any).texture : null, {
       blendFunction: BlendFunction.MULTIPLY,
@@ -37,5 +36,8 @@ export const SSAO = /* @__PURE__ */ forwardRef<SSAOEffect, SSAOProps>(function S
     // NOTE: `props` is an unstable reference, so we can't memoize it
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [camera, downSamplingPass, normalPass, resolutionScale])
+  if (!effect) return null
   return <primitive ref={ref} object={effect} dispose={null} />
 })
+
+SSAO.requiresNormalPass = true

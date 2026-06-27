@@ -62,8 +62,15 @@ function reactChildrenNeedNormalPass(children: ReactNode): boolean {
   const walk = (nodes: ReactNode): boolean => {
     for (const node of Children.toArray(nodes)) {
       if (!isValidElement(node)) continue
-      const type = node.type as { name?: string; displayName?: string }
-      const name = type?.displayName ?? type?.name ?? ''
+      const type = node.type as {
+        name?: string
+        displayName?: string
+        requiresNormalPass?: boolean
+        render?: { requiresNormalPass?: boolean; name?: string }
+      }
+      if (type?.requiresNormalPass) return true
+      if (type?.render?.requiresNormalPass) return true
+      const name = type?.displayName ?? type?.name ?? type?.render?.name ?? ''
       if (name === 'SSAO') return true
       const nested = (node.props as { children?: ReactNode }).children
       if (nested && walk(nested)) return true
