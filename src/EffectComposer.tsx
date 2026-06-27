@@ -1,5 +1,5 @@
 import type { TextureDataType, Group, Camera, Scene } from 'three'
-import { HalfFloatType, NoToneMapping } from 'three'
+import { HalfFloatType, NoToneMapping, UnsignedByteType, Vector2 } from 'three'
 import {
   type JSX,
   memo,
@@ -65,8 +65,8 @@ export const EffectComposer = /* @__PURE__ */ memo(
         depthBuffer,
         enableNormalPass,
         stencilBuffer,
-        multisampling = 8,
-        frameBufferType = HalfFloatType,
+        multisampling = 0,
+        frameBufferType = UnsignedByteType,
       },
       ref
     ) => {
@@ -113,7 +113,12 @@ export const EffectComposer = /* @__PURE__ */ memo(
         resolutionScale,
       ])
 
-      useEffect(() => composer?.setSize(size.width, size.height), [composer, size])
+      useEffect(() => {
+        if (!composer) return
+        const drawingBufferSize = new Vector2()
+        gl.getDrawingBufferSize(drawingBufferSize)
+        composer.setSize(drawingBufferSize.x || size.width, drawingBufferSize.y || size.height)
+      }, [composer, gl, size.width, size.height])
       useFrame(
         (_, delta) => {
           if (enabled) {
