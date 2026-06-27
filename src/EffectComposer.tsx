@@ -214,9 +214,16 @@ export const EffectComposer = /* @__PURE__ */ memo(
         gl.getDrawingBufferSize(drawingBufferSize)
         composer.setSize(drawingBufferSize.x || size.width, drawingBufferSize.y || size.height)
       }, [composer, gl, size.width, size.height])
+
+      useEffect(() => {
+        return () => {
+          composer?.dispose()
+        }
+      }, [composer])
+
       useFrame(
         (_, delta) => {
-          if (enabled) {
+          if (enabled && composer.passes.length > 0) {
             const currentAutoClear = gl.autoClear
             gl.autoClear = autoClear
             if (stencilBuffer && !autoClear) gl.clearStencil()
