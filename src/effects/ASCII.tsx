@@ -2,7 +2,7 @@
 // https://twitter.com/emilwidlund/status/1652386482420609024
 
 import { forwardRef, useMemo } from 'react'
-import { CanvasTexture, Color, NearestFilter, RepeatWrapping, Texture, Uniform } from 'three'
+import { CanvasTexture, Color, DataTexture, NearestFilter, RepeatWrapping, RGBAFormat, Texture, Uniform } from 'three'
 import { Effect } from 'postprocessing'
 
 const fragment = `
@@ -83,6 +83,10 @@ class ASCIIEffect extends Effect {
 
   /** Draws the characters on a Canvas and returns a texture */
   public createCharactersTexture(characters: string, font: string, fontSize: number): Texture {
+    if (typeof document === 'undefined') {
+      return this.createCharactersTextureRN(characters)
+    }
+
     const canvas = document.createElement('canvas')
     const SIZE = 1024
     const MAX_PER_ROW = 16
@@ -109,6 +113,48 @@ class ASCIIEffect extends Effect {
       context.fillText(char, x * CELL + CELL / 2, y * CELL + CELL / 2)
     }
 
+    texture.needsUpdate = true
+    return texture
+  }
+
+  /** Expo / React Native: build character atlas without DOM canvas. */
+  private createCharactersTextureRN(characters: string): Texture {
+    const SIZE = 1024
+    const MAX_PER_ROW = 16
+    const CELL = SIZE / MAX_PER_ROW
+    const data = new Uint8Array(SIZE * SIZE * 4)
+
+    for (let i = 0; i < characters.length; i++) {
+      const strength = i / Math.max(1, characters.length - 1)
+      const cx = (i % MAX_PER_ROW) * CELL + CELL / 2
+      const cy = Math.floor(i / MAX_PER_ROW) * CELL + CELL / 2
+      const radius = CELL * 0.22 * (0.35 + strength * 0.65)
+      const r2 = radius * radius
+      const minX = Math.max(0, Math.floor(cx - radius))
+      const maxX = Math.min(SIZE - 1, Math.ceil(cx + radius))
+      const minY = Math.max(0, Math.floor(cy - radius))
+      const maxY = Math.min(SIZE - 1, Math.ceil(cy + radius))
+
+      for (let y = minY; y <= maxY; y++) {
+        for (let x = minX; x <= maxX; x++) {
+          const dx = x - cx
+          const dy = y - cy
+          if (dx * dx + dy * dy <= r2) {
+            const idx = (y * SIZE + x) * 4
+            data[idx] = 255
+            data[idx + 1] = 255
+            data[idx + 2] = 255
+            data[idx + 3] = 255
+          }
+        }
+      }
+    }
+
+    const texture = new DataTexture(data, SIZE, SIZE, RGBAFormat)
+    texture.minFilter = NearestFilter
+    texture.magFilter = NearestFilter
+    texture.wrapS = RepeatWrapping
+    texture.wrapT = RepeatWrapping
     texture.needsUpdate = true
     return texture
   }
