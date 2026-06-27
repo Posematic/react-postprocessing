@@ -1,5 +1,5 @@
 import type { TextureDataType, Group, Camera, Scene } from 'three'
-import { HalfFloatType, NoToneMapping, UnsignedByteType, Vector2 } from 'three'
+import { HalfFloatType, NoToneMapping, UnsignedByteType, Vector2, type WebGLRenderer } from 'three'
 import {
   type JSX,
   memo,
@@ -10,6 +10,7 @@ import {
   createContext,
   useRef,
   useImperativeHandle,
+  useState,
 } from 'react'
 import { useThree, useFrame, type Instance } from '@react-three/fiber'
 import {
@@ -51,6 +52,61 @@ export type EffectComposerProps = {
 const isConvolution = (effect: Effect): boolean =>
   (effect.getAttributes() & EffectAttribute.CONVOLUTION) === EffectAttribute.CONVOLUTION
 
+const needsDepthBuffer = (effect: Effect): boolean =>
+  (effect.getAttributes() & EffectAttribute.DEPTH) === EffectAttribute.DEPTH
+
+function collectEffectsFromGroup(groupInstance: Instance<Group> | undefined): Effect[] {
+  if (!groupInstance) return []
+  const effects: Effect[] = []
+  const children = groupInstance.children
+  for (let i = 0; i < children.length; i++) {
+    const child = children[i].object
+    if (child instanceof Effect) {
+      effects.push(child)
+      if (!isConvolution(child)) {
+        let next: unknown = null
+        while ((next = children[i + 1]?.object) instanceof Effect) {
+          if (isConvolution(next)) break
+          effects.push(next)
+          i++
+        }
+      }
+    }
+  }
+  return effects
+}
+
+function isExpoOrReactNative() {
+  if (typeof document === 'undefined') return true
+  return (navigator as { product?: string }).product === 'ReactNative'
+}
+
+function sanitizeComposerOptions(
+  gl: WebGLRenderer,
+  {
+    multisampling,
+    frameBufferType,
+    depthBuffer,
+  }: { multisampling: number; frameBufferType: TextureDataType; depthBuffer?: boolean }
+) {
+  let ms = multisampling
+  let fbType = frameBufferType
+  let depth = depthBuffer
+  const ctx = gl.getContext()
+
+  if (isExpoOrReactNative()) {
+    if (ms > 0) ms = 0
+    if (fbType === HalfFloatType && !ctx.getExtension('EXT_color_buffer_half_float')) {
+      fbType = UnsignedByteType
+    }
+    if (depth && !ctx.getExtension('WEBGL_depth_texture') && !(ctx instanceof WebGL2RenderingContext)) {
+      depth = false
+    }
+  }
+
+  return { multisampling: ms, frameBufferType: fbType, depthBuffer: depth }
+}
+
 export const EffectComposer = /* @__PURE__ */ memo(
   /* @__PURE__ */ forwardRef<EffectComposerImpl, EffectComposerProps>(
     (
@@ -65,22 +121,36 @@ export const EffectComposer = /* @__PURE__ */ memo(
         depthBuffer,
         enableNormalPass,
         stencilBuffer,
-        multisampling = 0,
-        frameBufferType = UnsignedByteType,
+        multisampling = 8,
+        frameBufferType = HalfFloatType,
       },
       ref
     ) => {
       const { gl, scene: defaultScene, camera: defaultCamera, size } = useThree()
       const scene = _scene || defaultScene
       const camera = _camera || defaultCamera
+      const group = useRef<Group>(null!)
+      const [inferredDepthBuffer, setInferredDepthBuffer] = useState(depthBuffer ?? true)
+
+      const effectiveDepthBuffer = depthBuffer ?? inferredDepthBuffer
+
+      const safeOptions = useMemo(
+        () =>
+          sanitizeComposerOptions(gl, {
+            multisampling,
+            frameBufferType,
+            depthBuffer: effectiveDepthBuffer,
+          }),
+        [gl, multisampling, frameBufferType, effectiveDepthBuffer]
+      )
 
       const [composer, normalPass, downSamplingPass] = useMemo(() => {
         // Initialize composer
         const effectComposer = new EffectComposerImpl(gl, {
-          depthBuffer,
+          depthBuffer: safeOptions.depthBuffer,
           stencilBuffer,
-          multisampling,
-          frameBufferType,
+          multisampling: safeOptions.multisampling,
+          frameBufferType: safeOptions.frameBufferType,
         })
 
         // Add render pass
@@ -104,10 +174,10 @@ export const EffectComposer = /* @__PURE__ */ memo(
       }, [
         camera,
         gl,
-        depthBuffer,
+        safeOptions.depthBuffer,
         stencilBuffer,
-        multisampling,
-        frameBufferType,
+        safeOptions.multisampling,
+        safeOptions.frameBufferType,
         scene,
         enableNormalPass,
         resolutionScale,
@@ -132,7 +202,14 @@ export const EffectComposer = /* @__PURE__ */ memo(
         enabled ? renderPriority : 0
       )
 
-      const group = useRef<Group>(null!)
+      useLayoutEffect(() => {
+        if (depthBuffer !== undefined) return
+        const groupInstance = (group.current as Group & { __r3f: Instance<Group> }).__r3f
+        const effects = collectEffectsFromGroup(groupInstance)
+        const needsDepth = effects.some(needsDepthBuffer)
+        setInferredDepthBuffer(needsDepth || effects.length === 0)
+      }, [children, depthBuffer])
+
       useLayoutEffect(() => {
         const passes: Pass[] = []
 
