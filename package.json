@@ -33,7 +33,7 @@
   "dependencies": {
     "maath": "^0.6.0",
     "n8ao": "^1.9.4",
-    "postprocessing": "^6.36.6"
+    "postprocessing": "file:../postprocessing"
   },
   "devDependencies": {
     "@react-three/fiber": "^9.0.4",
